@@ -1,5 +1,6 @@
 #include "computer.h"
 #include "file_handling.h"
+#include <stdio.h>
 
 int card_beats(Card challenger, Card current_best, Suit trump_suit) {
     if (challenger.suit == trump_suit && current_best.suit != trump_suit) {
@@ -72,7 +73,6 @@ int get_valid_moves(const Card hand[HAND_SIZE], int hand_count, const Trick *tri
     return valid_count;
 }
 
-// Helper: pick the lowest-cost card to discard (avoids wasting trump if possible)
 static int pick_lowest_valid(const Card hand[HAND_SIZE], const int valid[HAND_SIZE],
                              int valid_count, Suit trump_suit) {
     int chosen = valid[0];
@@ -91,7 +91,6 @@ static int pick_lowest_valid(const Card hand[HAND_SIZE], const int valid[HAND_SI
     return chosen;
 }
 
-// Helper: pick a strong card to lead (prefers highest non-trump to conserve trumps)
 static int pick_lead_card(const Card hand[HAND_SIZE], const int valid[HAND_SIZE],
                           int valid_count, Suit trump_suit) {
     int chosen = valid[0];
@@ -110,7 +109,6 @@ static int pick_lead_card(const Card hand[HAND_SIZE], const int valid[HAND_SIZE]
     return chosen;
 }
 
-// Helper: pick the cheapest valid card that beats current_best (-1 if none can win)
 static int pick_lowest_winning_card(const Card hand[HAND_SIZE], const int valid[HAND_SIZE],
                                     int valid_count, Card current_best, Suit trump_suit) {
     int chosen = -1;
@@ -136,14 +134,17 @@ static int pick_lowest_winning_card(const Card hand[HAND_SIZE], const int valid[
     return chosen;
 }
 
+static int is_teammate_card_safe(const Trick *trick, Card winning_card, Suit trump_suit) {
+    return (trick->cards_played == NUM_PLAYERS - 1) ||
+           (winning_card.suit == trump_suit && winning_card.rank == ACE);
+}
+
 Card choose_partner_card(Player *partner, const Trick *trick, Suit trump_suit) {
     Card file_hand[HAND_SIZE];
     int file_count = 0;
     int valid_indices[HAND_SIZE];
 
-    // Load Player 3's hand directly from partner_cards.txt
     if (!load_partner_cards(file_hand, &file_count) || file_count == 0) {
-        // Fallback to in-memory hand if file is unavailable
         file_count = partner->card_count;
         for (int i = 0; i < file_count; i++) {
             file_hand[i] = partner->hand[i];
@@ -160,12 +161,8 @@ Card choose_partner_card(Player *partner, const Trick *trick, Suit trump_suit) {
         int current_winner_id = trick->player_ids[win_idx];
         Card winning_card = trick->cards[win_idx];
 
-        // Player 0 (Human) is Player 3's teammate (Team 1)
         if (current_winner_id == 0) {
-            int partner_safe = (trick->cards_played == 3) ||
-                               (winning_card.rank == ACE) ||
-                               (winning_card.suit == trump_suit);
-            if (partner_safe) {
+            if (is_teammate_card_safe(trick, winning_card, trump_suit) || winning_card.rank >= KING) {
                 chosen_idx = pick_lowest_valid(file_hand, valid_indices, valid_count, trump_suit);
             } else {
                 int win_choice = pick_lowest_winning_card(file_hand, valid_indices, valid_count, winning_card, trump_suit);
@@ -179,8 +176,10 @@ Card choose_partner_card(Player *partner, const Trick *trick, Suit trump_suit) {
 
     Card chosen_card = file_hand[chosen_idx];
 
-    // Remove played card from partner_cards.txt and sync in-memory hand
-    remove_partner_card_from_file(chosen_card);
+    if (!remove_partner_card_from_file(chosen_card)) {
+        fprintf(stderr, "Warning: Failed to update %s after partner's move.\n", PARTNER_FILE);
+    }
+
     for (int i = 0; i < partner->card_count; i++) {
         if (partner->hand[i].suit == chosen_card.suit && partner->hand[i].rank == chosen_card.rank) {
             remove_card_from_hand(partner, i);
@@ -205,7 +204,12 @@ Card choose_opponent_card(Player *opponent, const Trick *trick, Suit trump_suit)
         int teammate_id = (opponent->id == 1) ? 3 : 1;
 
         if (current_winner_id == teammate_id) {
-            chosen_idx = pick_lowest_valid(opponent->hand, valid_indices, valid_count, trump_suit);
+            if (is_teammate_card_safe(trick, winning_card, trump_suit) || winning_card.rank >= KING) {
+                chosen_idx = pick_lowest_valid(opponent->hand, valid_indices, valid_count, trump_suit);
+            } else {
+                int win_choice = pick_lowest_winning_card(opponent->hand, valid_indices, valid_count, winning_card, trump_suit);
+                chosen_idx = (win_choice != -1) ? win_choice : pick_lowest_valid(opponent->hand, valid_indices, valid_count, trump_suit);
+            }
         } else {
             int win_choice = pick_lowest_winning_card(opponent->hand, valid_indices, valid_count, winning_card, trump_suit);
             chosen_idx = (win_choice != -1) ? win_choice : pick_lowest_valid(opponent->hand, valid_indices, valid_count, trump_suit);

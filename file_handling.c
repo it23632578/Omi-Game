@@ -1,10 +1,18 @@
 #include "file_handling.h"
 #include <stdio.h>
 
+static FILE *open_log_append(void) {
+    FILE *fp = fopen(LOG_FILE, "a");
+    if (fp == NULL) {
+        fprintf(stderr, "Warning: Could not open %s for appending.\n", LOG_FILE);
+    }
+    return fp;
+}
+
 int save_partner_cards(const Player *partner) {
     FILE *fp = fopen(PARTNER_FILE, "w");
     if (fp == NULL) {
-        printf("Error: Could not open %s for writing.\n", PARTNER_FILE);
+        fprintf(stderr, "Error: Could not open %s for writing.\n", PARTNER_FILE);
         return 0;
     }
 
@@ -19,7 +27,7 @@ int save_partner_cards(const Player *partner) {
 int load_partner_cards(Card cards[HAND_SIZE], int *count) {
     FILE *fp = fopen(PARTNER_FILE, "r");
     if (fp == NULL) {
-        printf("Error: Could not open %s for reading.\n", PARTNER_FILE);
+        fprintf(stderr, "Error: Could not open %s for reading.\n", PARTNER_FILE);
         *count = 0;
         return 0;
     }
@@ -47,7 +55,7 @@ int remove_partner_card_from_file(Card played_card) {
 
     FILE *fp = fopen(PARTNER_FILE, "w");
     if (fp == NULL) {
-        printf("Error: Could not open %s to update partner cards.\n", PARTNER_FILE);
+        fprintf(stderr, "Error: Could not open %s to update partner cards.\n", PARTNER_FILE);
         return 0;
     }
 
@@ -67,7 +75,7 @@ int remove_partner_card_from_file(Card played_card) {
 void init_log_file(void) {
     FILE *fp = fopen(LOG_FILE, "w");
     if (fp == NULL) {
-        printf("Error: Could not initialize %s.\n", LOG_FILE);
+        fprintf(stderr, "Error: Could not initialize %s.\n", LOG_FILE);
         return;
     }
     fprintf(fp, "========================================\n");
@@ -77,7 +85,7 @@ void init_log_file(void) {
 }
 
 void log_deal_start(int deal_num, const char *trump_selector, Suit trump_suit, int is_special_deal) {
-    FILE *fp = fopen(LOG_FILE, "a");
+    FILE *fp = open_log_append();
     if (fp == NULL) {
         return;
     }
@@ -87,7 +95,7 @@ void log_deal_start(int deal_num, const char *trump_selector, Suit trump_suit, i
 }
 
 void log_card_play(int trick_num, const char *player_name, Card card) {
-    FILE *fp = fopen(LOG_FILE, "a");
+    FILE *fp = open_log_append();
     if (fp == NULL) {
         return;
     }
@@ -98,7 +106,7 @@ void log_card_play(int trick_num, const char *player_name, Card card) {
 }
 
 void log_trick_winner(int trick_num, const char *winner_name, int team) {
-    FILE *fp = fopen(LOG_FILE, "a");
+    FILE *fp = open_log_append();
     if (fp == NULL) {
         return;
     }
@@ -108,7 +116,7 @@ void log_trick_winner(int trick_num, const char *winner_name, int team) {
 
 void log_deal_result(int deal_num, int t1_tricks, int t2_tricks, int points_awarded,
                      int winning_team, int t1_score, int t2_score) {
-    FILE *fp = fopen(LOG_FILE, "a");
+    FILE *fp = open_log_append();
     if (fp == NULL) {
         return;
     }
@@ -124,13 +132,25 @@ void log_deal_result(int deal_num, int t1_tricks, int t2_tricks, int points_awar
 }
 
 void log_match_result(int winning_team, int t1_score, int t2_score) {
-    FILE *fp = fopen(LOG_FILE, "a");
+    FILE *fp = open_log_append();
     if (fp == NULL) {
         return;
     }
     fprintf(fp, "\n========================================\n");
     fprintf(fp, "MATCH WINNER: Team %d (Final Score: Team 1 = %d, Team 2 = %d)\n",
             winning_team, t1_score, t2_score);
+    fprintf(fp, "========================================\n");
+    fclose(fp);
+}
+
+void log_match_abandoned(int deal_num, int t1_score, int t2_score) {
+    FILE *fp = open_log_append();
+    if (fp == NULL) {
+        return;
+    }
+    fprintf(fp, "\n========================================\n");
+    fprintf(fp, "MATCH ABANDONED during Deal %d (Score: Team 1 = %d, Team 2 = %d)\n",
+            deal_num, t1_score, t2_score);
     fprintf(fp, "========================================\n");
     fclose(fp);
 }

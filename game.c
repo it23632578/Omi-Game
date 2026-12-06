@@ -3,20 +3,21 @@
 #include <stdio.h>
 #include <string.h>
 
-// Safe integer input helper using fgets + sscanf (prevents infinite loops on bad input)
-static int read_int_in_range(const char *prompt, int min, int max) {
+static int read_int_in_range(const char *prompt, int min, int max, int *out_value) {
     char buffer[64];
     int value;
+    char extra;
 
     while (1) {
         printf("%s", prompt);
         if (fgets(buffer, sizeof(buffer), stdin) == NULL) {
-            return min;
+            return 0;
         }
-        if (sscanf(buffer, "%d", &value) == 1 && value >= min && value <= max) {
-            return value;
+        if (sscanf(buffer, "%d %c", &value, &extra) == 1 && value >= min && value <= max) {
+            *out_value = value;
+            return 1;
         }
-        printf("Invalid input. Please enter a number between %d and %d.\n", min, max);
+        printf("Invalid input. Please enter a whole number between %d and %d.\n", min, max);
     }
 }
 
@@ -39,30 +40,34 @@ void init_game(GameState *game) {
     game->team1_score = 0;
     game->team2_score = 0;
     game->deal_number = 1;
-    game->trump_selector_id = 0; // Player 1 selects trump on Deal 1
+    game->trump_selector_id = 0;
     game->is_special_deal = 0;
 }
 
-Suit select_trump(GameState *game) {
+int select_trump(GameState *game, Suit *out_trump) {
     int selector_id = game->trump_selector_id;
     Player *selector = &game->players[selector_id];
 
     if (selector_id == 0) {
         printf("\nYou are selecting the Trump Suit for Deal %d.\n", game->deal_number);
         display_hand(selector);
-        printf("\nChoose Trump Suit:\n");
+        printf("\nChoose Trump Suit (or 0 to quit match):\n");
         printf("  [1] Clubs\n");
         printf("  [2] Diamonds\n");
         printf("  [3] Hearts\n");
         printf("  [4] Spades\n");
 
-        int choice = read_int_in_range("Enter suit number (1-4): ", 1, 4);
-        return (Suit)(choice - 1);
+        int choice = 0;
+        if (!read_int_in_range("Enter suit number (1-4, or 0 to quit): ", 0, 4, &choice) || choice == 0) {
+            return 0;
+        }
+        *out_trump = (Suit)(choice - 1);
+        return 1;
     } else {
-        Suit chosen = computer_select_trump(selector);
+        *out_trump = computer_select_trump(selector);
         printf("\n%s selected %s as the Trump Suit for Deal %d.\n",
-               selector->name, suit_to_string(chosen), game->deal_number);
-        return chosen;
+               selector->name, suit_to_string(*out_trump), game->deal_number);
+        return 1;
     }
 }
 
@@ -81,9 +86,13 @@ int get_human_card_choice(const Player *human, const Trick *trick, Suit trump_su
     display_hand(human);
 
     while (1) {
-        int choice = read_int_in_range("Select a card number to play: ", 1, human->card_count);
-        int idx = choice - 1;
+        int choice = 0;
+        if (!read_int_in_range("Select a card number to play (or 0 to quit match): ",
+                               0, human->card_count, &choice) || choice == 0) {
+            return -1;
+        }
 
+        int idx = choice - 1;
         for (int i = 0; i < valid_count; i++) {
             if (valid_indices[i] == idx) {
                 return idx;
@@ -143,7 +152,7 @@ void update_scores(GameState *game, int t1_tricks, int t2_tricks, int trump_team
     printf("========================================\n");
 }
 
-void play_deal(GameState *game) {
+int play_deal(GameState *game) {
     Card deck[DECK_SIZE];
     char card_str[32];
 
@@ -161,20 +170,21 @@ void play_deal(GameState *game) {
     init_deck(deck);
     shuffle_deck(deck);
 
-    // Stage 1: Deal initial 4 cards to each player
     deal_cards(deck, game->players, 0, 4);
     sort_hand(&game->players[0]);
 
-    // Select trump suit
-    Suit trump_suit = select_trump(game);
+    Suit trump_suit = CLUBS;
+    if (!select_trump(game, &trump_suit)) {
+        return 0;
+    }
     int trump_team = game->players[game->trump_selector_id].team;
 
-    // Stage 2: Deal remaining 4 cards to each player
     deal_cards(deck, game->players, 16, 4);
     sort_hand(&game->players[0]);
 
-    // Save Player 3 (Partner) cards to partner_cards.txt and log deal start
-    save_partner_cards(&game->players[2]);
+    if (!save_partner_cards(&game->players[2])) {
+        fprintf(stderr, "Warning: Could not save partner cards to %s.\n", PARTNER_FILE);
+    }
     log_deal_start(game->deal_number, game->players[game->trump_selector_id].name,
                    trump_suit, game->is_special_deal);
 
@@ -182,10 +192,8 @@ void play_deal(GameState *game) {
     int t2_tricks = 0;
     int leader = game->trump_selector_id;
 
-    // Play 8 tricks
     for (int trick_num = 1; trick_num <= HAND_SIZE; trick_num++) {
-        Trick trick;
-        trick.cards_played = 0;
+        Trick trick = { .cards_played = 0, .lead_suit = CLUBS };
 
         printf("\n--- Trick %d of %d (Trump: %s) ---\n",
                trick_num, HAND_SIZE, suit_to_string(trump_suit));
@@ -197,6 +205,9 @@ void play_deal(GameState *game) {
 
             if (p_id == 0) {
                 int idx = get_human_card_choice(current, &trick, trump_suit);
+                if (idx == -1) {
+                    return 0;
+                }
                 played = current->hand[idx];
                 remove_card_from_hand(current, idx);
             } else if (p_id == 2) {
@@ -229,13 +240,14 @@ void play_deal(GameState *game) {
         printf("  >> Trick %d Winner: %s (Team %d)\n", trick_num, winner->name, winner->team);
         log_trick_winner(trick_num, winner->name, winner->team);
 
-        leader = winner_id; // Trick winner leads the next trick
+        leader = winner_id;
     }
 
     update_scores(game, t1_tricks, t2_tricks, trump_team);
 
     game->deal_number++;
     game->trump_selector_id = (game->trump_selector_id + 1) % NUM_PLAYERS;
+    return 1;
 }
 
 void start_match(void) {
@@ -246,7 +258,11 @@ void start_match(void) {
     printf("\nStarting a new Omi match! Team 1 (You & Partner) vs Team 2 (Opponents)\n");
 
     while (game.team1_score < TARGET_SCORE && game.team2_score < TARGET_SCORE) {
-        play_deal(&game);
+        if (!play_deal(&game)) {
+            printf("\nMatch abandoned. Returning to main menu.\n");
+            log_match_abandoned(game.deal_number, game.team1_score, game.team2_score);
+            return;
+        }
     }
 
     int winning_team = (game.team1_score >= TARGET_SCORE) ? 1 : 2;

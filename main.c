@@ -22,6 +22,7 @@ static void display_rules(void) {
     printf("          - Non-trump team wins: +2 points\n");
     printf("          - 4-4 Draw: 0 points; next deal awards +2 points to winner\n");
     printf("6. Match: First team to reach 10 points wins the match.\n");
+    printf("          Enter 0 during a match to abandon and return to menu.\n");
     printf("========================================\n");
 }
 
@@ -41,16 +42,18 @@ int main(void) {
 
     char buffer[64];
     int choice = 0;
+    char extra;
 
     while (1) {
         display_menu();
         printf("Enter your choice (1-4): ");
 
         if (fgets(buffer, sizeof(buffer), stdin) == NULL) {
+            printf("\nExiting Omi Game.\n");
             break;
         }
-        if (sscanf(buffer, "%d", &choice) != 1) {
-            printf("Invalid input. Please enter a number between 1 and 4.\n");
+        if (sscanf(buffer, "%d %c", &choice, &extra) != 1) {
+            printf("Invalid input. Please enter a whole number between 1 and 4.\n");
             continue;
         }
 
