@@ -1,0 +1,7 @@
+# Compiled binaries and object files
+omi_game
+*.o
+
+# Generated runtime files (keep repo clean during development)
+partner_cards.txt
+game_log.txt
