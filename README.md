@@ -1,3 +1,5 @@
+<img width="3168" height="1344" alt="Untitled Design (12)" src="https://github.com/user-attachments/assets/b1061e71-5745-413d-b206-e6898eae863c" />
+
 # Omi Card Game in C
 
 A command-line implementation of the traditional 4-player Omi card game written in C for Linux, developed for **SE1012: Programming Methodology** at SLIIT.
